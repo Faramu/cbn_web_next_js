@@ -1,0 +1,223 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleEnum {
+  HRD
+  Karyawan
+  Direktur
+  Quality_Assurance
+  Proyek_Manager
+  Koordinator_Proyek_Manager
+  Technical_Leader
+  Koordinator_Technical_Leader
+}
+
+enum JenisKerjaEnum {
+  WFO
+  WFA
+}
+
+enum KpiStatusEnum {
+  Excellent_Normal
+  Late_Danger
+}
+
+enum PersetujuanEnum {
+  Pending
+  Approved
+  Rejected
+}
+
+enum MetodologiEnum {
+  Scrum
+  Kanban
+}
+
+enum StatusProyekEnum {
+  Aktif
+  Pending
+  Selesai
+}
+
+enum ProyekRoleEnum {
+  Member
+  Technical_Leader
+  QA
+}
+
+enum StatusSprintEnum {
+  Direncanakan
+  Aktif
+  Selesai
+}
+
+enum PrioritasEnum {
+  Low
+  Medium
+  High
+}
+
+enum StatusTaskEnum {
+  To_Do
+  In_Progress
+  Ready_for_QA
+  Done
+}
+
+enum TipeTaskEnum {
+  Feature
+  Bug
+  Tech_Debt
+  Change_Request
+}
+
+model Karyawan {
+  id_karyawan         Int                 @id @default(autoincrement())
+  nip                 String              @unique
+  nama_karyawan       String
+  email               String              @unique
+  password            String
+  posisi              String
+  role                RoleEnum
+  foto_karyawan       String?
+
+  // Relations
+  absensi             Absensi[]
+  anggota_proyek      AnggotaProyek[]
+  tasks               Task[]
+  double_job          DoubleJob[]
+  laporan_kpi         LaporanKpi[]
+
+  // For KpiKerjaSama: as TL and as Anggota
+  kpi_kerja_sama_tl   KpiKerjaSama[]      @relation("KpiKerjaSamaTL")
+  kpi_kerja_sama_angg KpiKerjaSama[]      @relation("KpiKerjaSamaAnggota")
+}
+
+model Kantor {
+  id_kantor           Int                 @id @default(autoincrement())
+  kantor_latitude     Decimal
+  kantor_longitude    Decimal
+  radius_meter        Int
+}
+
+model Absensi {
+  id_absensi          Int                 @id @default(autoincrement())
+  id_karyawan         Int
+  tanggal_absen       DateTime            @db.Date
+  jam_absen           DateTime            @db.Time
+  jam_keluar          DateTime?           @db.Time
+  jenis_kerja         JenisKerjaEnum
+  latitude            Decimal
+  longitude           Decimal
+  kpi_status          KpiStatusEnum
+  alasan_telat        String?             @db.Text
+  bukti_keterlambatan String?
+  persetujuan_terlambat PersetujuanEnum?
+
+  karyawan            Karyawan            @relation(fields: [id_karyawan], references: [id_karyawan])
+}
+
+model Proyek {
+  id_proyek           Int                 @id @default(autoincrement())
+  nama_proyek         String
+  deskripsi           String?             @db.Text
+  tanggal_mulai       DateTime            @db.Date
+  tanggal_selesai     DateTime            @db.Date
+  metodologi          MetodologiEnum
+  status              StatusProyekEnum
+
+  // Relations
+  anggota_proyek      AnggotaProyek[]
+  sprints             Sprint[]
+  
+  double_job_asal     DoubleJob[]         @relation("ProyekAsal")
+  double_job_tujuan   DoubleJob[]         @relation("ProyekTujuan")
+}
+
+model AnggotaProyek {
+  id_anggota_proyek   Int                 @id @default(autoincrement())
+  id_proyek           Int
+  id_karyawan         Int
+  proyek_role         ProyekRoleEnum
+
+  proyek              Proyek              @relation(fields: [id_proyek], references: [id_proyek])
+  karyawan            Karyawan            @relation(fields: [id_karyawan], references: [id_karyawan])
+}
+
+model Sprint {
+  id_sprint           Int                 @id @default(autoincrement())
+  id_proyek           Int
+  nama_sprint         String
+  deskripsi           String?             @db.Text
+  tanggal_mulai       DateTime            @db.Date
+  tanggal_selesai     DateTime            @db.Date
+  status              StatusSprintEnum
+
+  proyek              Proyek              @relation(fields: [id_proyek], references: [id_proyek])
+  tasks               Task[]
+}
+
+model Task {
+  id_task             Int                 @id @default(autoincrement())
+  id_sprint           Int
+  judul               String
+  deskripsi           String?             @db.Text
+  tipe_task           TipeTaskEnum
+  prioritas           PrioritasEnum
+  id_karyawan         Int
+  status              StatusTaskEnum
+  waktu_deadline      DateTime            @db.DateTime
+  tugas_dimulai       DateTime?           @db.DateTime
+  waktu_selesai       DateTime?           @db.DateTime
+  jumlah_revisi       Int                 @default(0)
+  dikerjakan_mandiri  Boolean             @default(false)
+
+  sprint              Sprint              @relation(fields: [id_sprint], references: [id_sprint])
+  karyawan            Karyawan            @relation(fields: [id_karyawan], references: [id_karyawan])
+}
+
+model DoubleJob {
+  id_double_job       Int                 @id @default(autoincrement())
+  id_karyawan         Int
+  id_proyek_asal      Int
+  id_proyek_tujuan    Int
+  status              PersetujuanEnum
+  bonus_kpi           Int
+
+  karyawan            Karyawan            @relation(fields: [id_karyawan], references: [id_karyawan])
+  proyek_asal         Proyek              @relation("ProyekAsal", fields: [id_proyek_asal], references: [id_proyek])
+  proyek_tujuan       Proyek              @relation("ProyekTujuan", fields: [id_proyek_tujuan], references: [id_proyek])
+}
+
+model KpiKerjaSama {
+  id_kpi_kerja_sama   Int                 @id @default(autoincrement())
+  id_karyawan_tl      Int
+  id_karyawan_anggota Int
+  tahun               Int
+  nilai_kpi           Decimal
+  catatan             String?             @db.Text
+
+  karyawan_tl         Karyawan            @relation("KpiKerjaSamaTL", fields: [id_karyawan_tl], references: [id_karyawan])
+  karyawan_anggota    Karyawan            @relation("KpiKerjaSamaAnggota", fields: [id_karyawan_anggota], references: [id_karyawan])
+}
+
+model LaporanKpi {
+  id_laporan_kpi      Int                 @id @default(autoincrement())
+  id_karyawan         Int
+  tahun               Int
+  kpi_absensi         Decimal
+  kpi_kualitas        Decimal
+  kpi_proyek          Decimal
+  kpi_deadline        Decimal
+  kpi_double_job      Decimal
+  kpi_kerja_sama      Decimal
+  final_kpi           Decimal
+
+  karyawan            Karyawan            @relation(fields: [id_karyawan], references: [id_karyawan])
+}
