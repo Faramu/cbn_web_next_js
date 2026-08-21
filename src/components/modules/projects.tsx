@@ -3,6 +3,7 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  Edit2,
   FolderKanban,
   Plus,
   Clock,
@@ -44,6 +45,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -56,6 +58,7 @@ import { Slider } from '@/components/ui/slider';
 import { useAppStore } from '@/lib/store';
 import { kpiApi } from '@/lib/api';
 import { mockProjects, mockSprints, mockTickets, mockUsers } from '@/lib/mock-data';
+import { ProyekEditDialog, AplikasiEditDialog } from './edit-dialogs';
 import type {
   Project, Sprint, Ticket, TicketStatus, TicketPriority,
   TicketType, SDLCMethodology, ProjectStatus, User as UserType,
@@ -1419,17 +1422,114 @@ function TicketCreationDialog({
 // Board View (Scrum or Kanban)
 // ============================================================
 
+function AplikasiCreationDialog({
+  open,
+  onOpenChange,
+  project,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  project: Project | null;
+}) {
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [deadline, setDeadline] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const minDate = project?.createdAt?.split('T')[0] || '';
+  const maxDate = project?.deadline?.split('T')[0] || '';
+
+  const handleCreate = async () => {
+    if (!project || !name || !startDate || !deadline) return;
+    try {
+      setIsSubmitting(true);
+      setError(null);
+      await kpiApi.createAplikasi({
+        id_proyek: parseInt(project.id),
+        nama_aplikasi: name,
+        deskripsi: description,
+        tanggal_mulai: startDate,
+        tanggal_selesai: deadline,
+        status: 'Aktif'
+      });
+      window.location.reload();
+    } catch (err: any) {
+      setError(err.message || 'Gagal membuat aplikasi.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Buat Aplikasi Baru</DialogTitle>
+          <DialogDescription>Tambahkan aplikasi ke dalam proyek ini</DialogDescription>
+        </DialogHeader>
+        {error && <div className="text-red-500 text-sm mb-4">{error}</div>}
+        <div className="space-y-4 py-4">
+          <div className="space-y-1.5">
+            <Label className="text-sm font-medium">Nama Aplikasi</Label>
+            <Input placeholder="Nama aplikasi..." value={name} onChange={e => setName(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-sm font-medium">Deskripsi (Opsional)</Label>
+            <Textarea placeholder="Deskripsi..." className="h-20 resize-none text-sm" value={description} onChange={e => setDescription(e.target.value)} />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label className="text-sm font-medium">Tanggal Mulai</Label>
+              <Input type="date" min={minDate} max={maxDate} value={startDate} onChange={e => setStartDate(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-sm font-medium">Deadline</Label>
+              <Input type="date" min={startDate || minDate} max={maxDate} value={deadline} onChange={e => setDeadline(e.target.value)} />
+            </div>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>Batal</Button>
+          <Button onClick={handleCreate} disabled={!name || !startDate || !deadline || isSubmitting} className="bg-emerald-600 hover:bg-emerald-700 text-white">
+            {isSubmitting ? 'Menyimpan...' : 'Simpan'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function BoardView({
   project,
   onBack,
+  onEditAplikasi,
+  onCreateAplikasi,
 }: {
   project: Project;
   onBack: () => void;
+  onEditAplikasi: (app: any) => void;
+  onCreateAplikasi: () => void;
 }) {
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
+
+  const [aplikasiList, setAplikasiList] = useState<any[]>([]);
+  const [loadingAplikasi, setLoadingAplikasi] = useState(false);
+
+  useEffect(() => {
+    if (project) {
+      setLoadingAplikasi(true);
+      kpiApi.getAplikasiByProyek(parseInt(project.id))
+        .then(data => setAplikasiList(data))
+        .catch(err => console.error(err))
+        .finally(() => setLoadingAplikasi(false));
+    }
+  }, [project]);
   const [createTicketOpen, setCreateTicketOpen] = useState(false);
   const currentUser = useAppStore(s => s.currentUser);
+  const canCreate = currentUser?.role === 'hrd' || currentUser?.isTeamLead;
 
   // Get sprints for this project
   const sprints = useMemo(() =>
@@ -1501,6 +1601,43 @@ function BoardView({
         >
           <Plus className="w-3.5 h-3.5" />Ticket
         </Button>
+      </div>
+
+      {/* Aplikasi List */}
+      <div className="bg-slate-50 dark:bg-slate-900 rounded-lg p-4 border border-border/50 mb-4">
+        <h3 className="text-sm font-semibold mb-3 flex items-center justify-between">
+          <span>Daftar Aplikasi</span>
+          {canCreate && (
+            <Button size="sm" onClick={onCreateAplikasi} className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700">
+              <Plus className="w-3.5 h-3.5 mr-1" /> Aplikasi
+            </Button>
+          )}
+        </h3>
+        {loadingAplikasi ? (
+          <p className="text-xs text-muted-foreground">Memuat aplikasi...</p>
+        ) : aplikasiList.length === 0 ? (
+          <p className="text-xs text-muted-foreground">Tidak ada aplikasi di proyek ini.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {aplikasiList.map((app: any) => (
+              <div key={app.id_aplikasi} className="bg-white dark:bg-gray-900 border rounded-md p-3 flex justify-between items-start hover:shadow-sm transition-all">
+                <div>
+                  <div className="font-semibold text-sm">{app.nama_aplikasi}</div>
+                  <div className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{app.deskripsi || '-'}</div>
+                  <div className="flex gap-2 mt-2">
+                    <Badge variant="outline" className="text-[10px] py-0">{app.status}</Badge>
+                    <span className="text-[10px] text-muted-foreground self-center">{app.tanggal_mulai.split('T')[0]} s/d {app.tanggal_selesai.split('T')[0]}</span>
+                  </div>
+                </div>
+                <div className="flex gap-1">
+                  <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => onEditAplikasi(app)}>
+                    <Edit2 className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Sprint info bar (Scrum only) */}
@@ -1644,9 +1781,11 @@ function BoardView({
 function ProjectListView({
   onSelectProject,
   onCreateProject,
+  onEditProject,
 }: {
   onSelectProject: (p: Project) => void;
   onCreateProject: () => void;
+  onEditProject: (p: Project) => void;
 }) {
   const [filterMethod, setFilterMethod] = useState<'all' | SDLCMethodology>('all');
   const [filterStatus, setFilterStatus] = useState<'all' | ProjectStatus>('all');
@@ -1783,6 +1922,7 @@ function ProjectListView({
                 key={project.id}
                 project={project}
                 onClick={() => onSelectProject(project)}
+                onEdit={(e) => { e.stopPropagation(); onEditProject(project); }}
               />
             ))}
           </AnimatePresence>
@@ -1795,6 +1935,7 @@ function ProjectListView({
                 key={project.id}
                 project={project}
                 onClick={() => onSelectProject(project)}
+                onEdit={(e) => { e.stopPropagation(); onEditProject(project); }}
               />
             ))}
           </AnimatePresence>
@@ -1812,7 +1953,7 @@ function ProjectListView({
 }
 
 /** Project card in grid view */
-function ProjectGridCard({ project, onClick }: { project: Project; onClick: () => void }) {
+function ProjectGridCard({ project, onClick, onEdit }: { project: Project; onClick: () => void; onEdit?: (e: React.MouseEvent) => void }) {
   const daysLeft = daysUntil(project.deadline);
   const ticketCount = mockTickets.filter(t => t.projectId === project.id).length;
   const doneCount = mockTickets.filter(t => t.projectId === project.id && t.status === 'done').length;
@@ -1830,11 +1971,12 @@ function ProjectGridCard({ project, onClick }: { project: Project; onClick: () =
     >
       <Card className="h-full border-emerald-200/60 dark:border-emerald-800/40 hover:shadow-lg hover:border-emerald-300 dark:hover:border-emerald-700 transition-all">
         <CardHeader className="pb-2">
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start justify-between gap-2 relative pr-6">
             <CardTitle className="text-sm font-bold leading-tight line-clamp-2">{project.name}</CardTitle>
             <Badge variant="outline" className={`text-[10px] px-1.5 py-0 border shrink-0 ${METHODOLOGY_CONFIG[project.methodology].className}`}>
               {METHODOLOGY_CONFIG[project.methodology].label}
             </Badge>
+            {onEdit && (<Button variant="ghost" size="icon" className="h-6 w-6 ml-2 absolute top-0 right-0" onClick={onEdit}><Edit2 className="w-3 h-3" /></Button>)}
           </div>
           <CardDescription className="text-xs line-clamp-2">{project.description}</CardDescription>
         </CardHeader>
@@ -1896,7 +2038,7 @@ function ProjectGridCard({ project, onClick }: { project: Project; onClick: () =
 }
 
 /** Project card in list view */
-function ProjectListCard({ project, onClick }: { project: Project; onClick: () => void }) {
+function ProjectListCard({ project, onClick, onEdit }: { project: Project; onClick: () => void; onEdit?: (e: React.MouseEvent) => void }) {
   const daysLeft = daysUntil(project.deadline);
   const ticketCount = mockTickets.filter(t => t.projectId === project.id).length;
   const doneCount = mockTickets.filter(t => t.projectId === project.id && t.status === 'done').length;
@@ -1926,13 +2068,14 @@ function ProjectListCard({ project, onClick }: { project: Project; onClick: () =
           </div>
 
           {/* Badges */}
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap relative pr-8">
             <Badge variant="outline" className={`text-[10px] px-1.5 py-0 border ${METHODOLOGY_CONFIG[project.methodology].className}`}>
               {METHODOLOGY_CONFIG[project.methodology].label}
             </Badge>
             <Badge variant="outline" className={`text-[10px] px-1.5 py-0 border ${STATUS_CONFIG[project.status].className}`}>
               {STATUS_CONFIG[project.status].label}
             </Badge>
+            {onEdit && (<Button variant="ghost" size="icon" className="h-6 w-6 ml-2 absolute -right-2 top-0" onClick={onEdit}><Edit2 className="w-3 h-3" /></Button>)}
             {/* KPI Weights summary */}
             <span className="text-[9px] text-muted-foreground">
               Q:{Math.round(project.kpiWeights.quality * 100)}% S:{Math.round(project.kpiWeights.speed * 100)}% D:{Math.round(project.kpiWeights.discipline * 100)}%
@@ -1981,7 +2124,10 @@ function ProjectListCard({ project, onClick }: { project: Project; onClick: () =
 
 export function ProjectsModule() {
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const [editProject, setEditProject] = useState<Project | null>(null);
+  const [editAplikasi, setEditAplikasi] = useState<any>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [createAplikasiDialogOpen, setCreateAplikasiDialogOpen] = useState(false);
 
   const currentUser = useAppStore(s => s.currentUser);
   const canCreate = currentUser?.role === 'hrd' || currentUser?.isTeamLead;
@@ -2000,6 +2146,8 @@ export function ProjectsModule() {
             <BoardView
               project={selectedProject}
               onBack={() => setSelectedProject(null)}
+              onEditAplikasi={setEditAplikasi}
+              onCreateAplikasi={() => setCreateAplikasiDialogOpen(true)}
             />
           </motion.div>
         ) : (
@@ -2013,6 +2161,7 @@ export function ProjectsModule() {
             <ProjectListView
               onSelectProject={setSelectedProject}
               onCreateProject={() => setCreateDialogOpen(true)}
+              onEditProject={setEditProject}
             />
           </motion.div>
         )}
@@ -2023,6 +2172,27 @@ export function ProjectsModule() {
         open={createDialogOpen}
         onOpenChange={setCreateDialogOpen}
         currentUser={currentUser}
+      />
+
+      <AplikasiCreationDialog
+        open={createAplikasiDialogOpen}
+        onOpenChange={setCreateAplikasiDialogOpen}
+        project={selectedProject}
+      />
+
+      <ProyekEditDialog 
+        open={!!editProject} 
+        onOpenChange={(open) => !open && setEditProject(null)} 
+        project={editProject} 
+        onSuccess={() => { window.location.reload(); }} 
+      />
+      
+      <AplikasiEditDialog 
+        open={!!editAplikasi} 
+        onOpenChange={(open) => !open && setEditAplikasi(null)} 
+        aplikasi={editAplikasi} 
+        project={selectedProject} 
+        onSuccess={() => { window.location.reload(); }} 
       />
     </div>
   );
